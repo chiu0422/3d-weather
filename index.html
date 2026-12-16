@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>香港天文台 · 3D 氣象景觀 | HKO 3D Weather Landscape</title>
+  <meta name="description" content="以純 WebGL 打造的維多利亞港 3D 即時氣象景觀，同步香港天文台開放數據，支援實時與九天天氣預報、全港分區氣溫及互動天氣特效室。" />
+  <meta property="og:title" content="香港天文台 · 3D 氣象景觀 | HKO 3D Weather Landscape" />
+  <meta property="og:description" content="互動式維多利亞港 3D 氣象景觀，即時同步香港天文台開放數據與九天天氣預報。" />
+  <meta property="og:type" content="website" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230d1824'/%3E%3Ccircle cx='24' cy='24' r='9' fill='%23fbbf24'/%3E%3Cpath d='M18 44h26a8 8 0 0 0 1-15.9A11 11 0 0 0 23.5 25a9.5 9.5 0 0 0-5.5 19Z' fill='%23e2e8f0'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- Pure View Exit Button -->
+  <button id="pure-exit-btn" class="fixed top-4 right-4 z-50 glass rounded-full px-4 py-2 text-xs font-medium text-white flex items-center gap-2 hover:bg-white/15 cursor-pointer">
+    <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+    <span id="pure-exit-label">退出純景</span>
+  </button>
+
+  <!-- Subtle Top Readability Scrim (hidden in Pure View) -->
+  <div class="hud-layer fixed top-0 left-0 right-0 h-32 z-10 pointer-events-none" style="background: linear-gradient(to bottom, rgba(10, 19, 30, 0.52) 0%, rgba(10, 19, 30, 0.20) 58%, rgba(10, 19, 30, 0) 100%);"></div>
+
+  <!-- Top-Left Header & Controls -->
+  <header class="hud-layer fixed top-3 left-3 right-3 z-30 pointer-events-none flex flex-col gap-2.5">
+    <!-- Brand Title & Timestamp Row -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      <div class="flex flex-col">
+        <div class="flex flex-wrap items-center gap-2">
+          <h1 id="app-title" class="text-base sm:text-lg font-bold tracking-wide text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)]">
+            香港天文台 · 3D 氣象景觀
+          </h1>
+          <div class="glass-soft rounded-md px-2.5 py-1 text-xs text-slate-200 flex items-center gap-1.5 tabular">
+            <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>
+            <span id="update-time-text">天文台更新：12月3日 19:02 HKT</span>
+          </div>
+          <button id="btn-refresh" title="重新同步香港天文台開放數據" class="glass-soft rounded-md p-1.5 text-slate-200 hover:text-white hover:bg-white/15 cursor-pointer transition">
+            <svg id="refresh-icon" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+        </div>
+        <p id="app-subtitle" class="text-[11px] sm:text-xs tracking-[0.14em] text-slate-200/80 font-medium drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)] mt-0.5">
+          VICTORIA HARBOUR · 22°18'N 114°10'E · 開放數據每日自動更新
+        </p>
+      </div>
+    </div>
+
+    <!-- Floating Navigation Toolbar Pill -->
+    <div class="pointer-events-auto flex items-center">
+      <nav class="glass rounded-full px-1.5 py-1 flex items-center gap-0.5 sm:gap-1 overflow-x-auto no-scrollbar max-w-full text-xs font-medium text-slate-200">
+        <!-- Camera Presets -->
+        <button data-cam="panorama" class="cam-btn pill-btn active rounded-full px-3 py-1.5 whitespace-nowrap cursor-pointer">維港全景</button>
+        <button data-cam="peak" class="cam-btn pill-btn rounded-full px-3 py-1.5 whitespace-nowrap cursor-pointer">太平山俯瞰</button>
+        <button data-cam="harbour" class="cam-btn pill-btn rounded-full px-3 py-1.5 whitespace-nowrap cursor-pointer">海面近景</button>
+
+        <span class="w-px h-4 bg-white/15 mx-0.5 shrink-0"></span>
+
+        <!-- Feature Toggles -->
+        <button id="btn-regional" class="pill-btn rounded-full px-3 py-1.5 whitespace-nowrap cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+          <span id="lbl-regional">分區實況</span>
+        </button>
+        <button id="btn-lab" class="pill-btn rounded-full px-3 py-1.5 whitespace-nowrap cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          <span id="lbl-lab">天氣特效室</span>
+        </button>
+        <button id="btn-pure" class="pill-btn rounded-full px-2.5 py-1.5 whitespace-nowrap cursor-pointer">純景</button>
+        <button id="btn-lang" class="pill-btn rounded-full px-2.5 py-1.5 whitespace-nowrap cursor-pointer font-semibold text-sky-300">EN</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main Weather Info Card (Left Floating) -->
+  <aside id="weather-card" class="hud-layer fixed left-3 top-[122px] sm:top-[126px] z-20 w-[308px] sm:w-[336px] max-w-[calc(100vw-24px)] glass rounded-2xl p-4 sm:p-5 flex flex-col gap-3">
+    <!-- Eyebrow + Warning badge -->
+    <div class="flex items-center justify-between gap-2">
+      <div id="card-eyebrow" class="text-xs font-semibold tracking-wide text-sky-300">今日實時 · 香港天文台</div>
+      <div id="warning-pill" class="hidden rounded-full px-2 py-0.5 text-[11px] font-semibold bg-amber-500/25 border border-amber-400/50 text-amber-200 flex items-center gap-1">
+        <span id="warning-text"></span>
+      </div>
+    </div>
+
+    <!-- Temperature & Weather Icon -->
+    <div class="flex items-center gap-4">
+      <div id="main-temp" class="text-5xl font-light tracking-tight text-white tabular leading-none">25°</div>
+      <div class="flex flex-col gap-0.5">
+        <div id="main-icon" class="w-9 h-9 flex items-center justify-center"></div>
+        <div id="main-cond" class="text-sm font-semibold text-slate-100">大致多雲</div>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10"></div>
+
+    <!-- 2x2 Metrics Grid -->
+    <div class="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+      <div>
+        <div id="lbl-rh" class="text-slate-400 mb-0.5">相對濕度</div>
+        <div id="val-rh" class="text-sm font-semibold text-white tabular">72%</div>
+      </div>
+      <div>
+        <div id="lbl-wind" class="text-slate-400 mb-0.5">風向風力</div>
+        <div class="text-sm font-semibold text-white flex items-center gap-1.5">
+          <span id="wind-arrow" class="inline-block text-sky-300 transition-transform duration-500" style="transform: rotate(90deg);">↓</span>
+          <span id="val-wind" class="tabular">東風 2 級</span>
+        </div>
+      </div>
+      <div>
+        <div id="lbl-uv" class="text-slate-400 mb-0.5">紫外線指數</div>
+        <div id="val-uv" class="text-sm font-semibold text-white tabular">0 (晚間)</div>
+      </div>
+      <div>
+        <div id="lbl-sea" class="text-slate-400 mb-0.5">北角海溫</div>
+        <div id="val-sea" class="text-sm font-semibold text-white tabular">24°C (北角)</div>
+      </div>
+    </div>
+
+    <div class="h-px bg-white/10"></div>
+
+    <!-- Weather Summary Description -->
+    <p id="main-desc" class="text-xs leading-relaxed text-slate-200/95 line-clamp-3">
+      大致多雲，早晚有一兩陣微雨。明日最低氣溫約23度，日間短暫時間有陽光，市區最高氣溫約26度。
+    </p>
+
+    <!-- Collapsible Situation & Outlook -->
+    <div>
+      <button id="btn-outlook-toggle" class="text-xs text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer transition">
+        <span id="lbl-outlook">本港天氣概況與展望</span>
+        <span id="outlook-caret" class="transition-transform duration-200">▾</span>
+      </button>
+      <div id="outlook-body" class="hidden mt-2 pt-2 border-t border-white/10 text-xs text-slate-300 leading-relaxed max-h-28 overflow-y-auto no-scrollbar space-y-1.5">
+        <p id="val-situation"></p>
+        <p id="val-outlook" class="text-sky-200/90"></p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Right Floating Weather Effects Lab Panel -->
+  <aside id="lab-panel" class="hud-layer hidden fixed right-3 top-[122px] sm:top-[76px] z-30 w-[286px] max-w-[calc(100vw-24px)] glass rounded-2xl p-4 flex-col gap-3.5 max-h-[calc(100vh-290px)] overflow-y-auto no-scrollbar">
+    <div class="flex items-center justify-between">
+      <div class="flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+        <h2 id="lab-title" class="text-xs font-bold tracking-wide text-white">天氣特效室 · 即時模擬</h2>
+      </div>
+      <button id="btn-lab-close" class="text-slate-400 hover:text-white text-sm leading-none p-1 cursor-pointer">✕</button>
+    </div>
+
+    <!-- Weather Presets Grid -->
+    <div>
+      <div id="lab-presets-lbl" class="text-[11px] text-slate-400 mb-1.5">氣象情景</div>
+      <div id="lab-presets-grid" class="grid grid-cols-3 gap-1.5 text-xs"></div>
+    </div>
+
+    <!-- Time of Day Selector -->
+    <div>
+      <div id="lab-time-lbl" class="text-[11px] text-slate-400 mb-1.5">維港光影時段</div>
+      <div class="grid grid-cols-4 gap-1 bg-black/25 p-1 rounded-xl text-xs">
+        <button data-tod="dawn" class="tod-btn pill-btn rounded-lg py-1.5 text-center cursor-pointer">清晨</button>
+        <button data-tod="day" class="tod-btn pill-btn active rounded-lg py-1.5 text-center cursor-pointer">日間</button>
+        <button data-tod="sunset" class="tod-btn pill-btn rounded-lg py-1.5 text-center cursor-pointer">黃昏</button>
+        <button data-tod="night" class="tod-btn pill-btn rounded-lg py-1.5 text-center cursor-pointer">夜景</button>
+      </div>
+    </div>
+
+    <!-- Fine Sliders -->
+    <div class="space-y-2.5 text-xs">
+      <div>
+        <div class="flex justify-between text-slate-300 mb-1"><span id="sl-cloud-lbl">雲量</span><span id="sl-cloud-val" class="tabular text-sky-300">55%</span></div>
+        <input id="sl-cloud" type="range" min="0" max="100" value="55" class="weather-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between text-slate-300 mb-1"><span id="sl-wind-lbl">風力</span><span id="sl-wind-val" class="tabular text-sky-300">2 級</span></div>
+        <input id="sl-wind" type="range" min="0" max="10" step="0.5" value="2" class="weather-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between text-slate-300 mb-1"><span id="sl-rain-lbl">降雨強度</span><span id="sl-rain-val" class="tabular text-sky-300">0%</span></div>
+        <input id="sl-rain" type="range" min="0" max="100" value="0" class="weather-slider" />
+      </div>
+      <div>
+        <div class="flex justify-between text-slate-300 mb-1"><span id="sl-fog-lbl">煙霞薄霧</span><span id="sl-fog-val" class="tabular text-sky-300">20%</span></div>
+        <input id="sl-fog" type="range" min="0" max="100" value="20" class="weather-slider" />
+      </div>
+    </div>
+
+    <!-- Extra Scene Toggles -->
+    <div class="pt-2 border-t border-white/10 flex flex-col gap-2 text-xs">
+      <label class="flex items-center justify-between cursor-pointer text-slate-200">
+        <span id="lbl-lasers">幻彩詠香江光束 (夜景)</span>
+        <input id="chk-lasers" type="checkbox" checked class="accent-sky-400 w-3.5 h-3.5 cursor-pointer" />
+      </label>
+      <label class="flex items-center justify-between cursor-pointer text-slate-200">
+        <span id="lbl-orbit">鏡頭緩慢巡航</span>
+        <input id="chk-orbit" type="checkbox" class="accent-sky-400 w-3.5 h-3.5 cursor-pointer" />
+      </label>
+    </div>
+  </aside>
+
+  <!-- Bottom Area: Regional Drawer + 9-Day Forecast Bar -->
+  <section class="hud-layer fixed bottom-3 left-3 right-3 z-20 flex flex-col gap-2 pointer-events-none">
+    <!-- Collapsible Regional Live Temperatures Drawer -->
+    <div id="regional-drawer" class="hidden pointer-events-auto glass rounded-2xl px-4 py-3 flex-col gap-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <h3 id="regional-title" class="text-xs font-bold tracking-wide text-white">全港分區實時氣溫</h3>
+          <div id="region-filters" class="flex items-center gap-1 text-[11px]">
+            <button data-reg="all" class="reg-btn pill-btn active rounded-full px-2.5 py-0.5 cursor-pointer">全部</button>
+            <button data-reg="hk" class="reg-btn pill-btn rounded-full px-2.5 py-0.5 cursor-pointer">港島</button>
+            <button data-reg="kln" class="reg-btn pill-btn rounded-full px-2.5 py-0.5 cursor-pointer">九龍</button>
+            <button data-reg="nt" class="reg-btn pill-btn rounded-full px-2.5 py-0.5 cursor-pointer">新界及離島</button>
+          </div>
+        </div>
+        <button id="btn-regional-close" class="text-slate-400 hover:text-white text-sm px-1.5 py-0.5 cursor-pointer">✕</button>
+      </div>
+      <div id="regional-grid" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+    </div>
+
+    <!-- 9-Day Weather Forecast Strip -->
+    <div class="pointer-events-auto glass rounded-2xl px-4 py-3 flex flex-col gap-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="fnd-title" class="text-xs font-bold tracking-wide text-white">即時及未來九天天氣預報</h3>
+        <div class="flex items-center gap-3">
+          <button id="btn-tour" class="pill-btn bg-white/10 border border-white/15 rounded-lg px-2.5 py-1 text-xs font-medium text-white flex items-center gap-1.5 cursor-pointer">
+            <span id="tour-icon">▶</span>
+            <span id="tour-label">巡覽九日天氣</span>
+          </button>
+          <span id="fnd-source" class="hidden sm:inline text-[11px] text-slate-400">資料來源：香港天文台 (DATA.GOV.HK)</span>
+        </div>
+      </div>
+
+      <!-- Scrollable Forecast Cards -->
+      <div id="forecast-strip" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+    </div>
+  </section>
+
+  <!-- Subtle Camera Hint (desktop) -->
+  <div id="cam-hint" class="hud-layer hidden md:flex fixed left-4 bottom-[174px] z-10 pointer-events-none items-center gap-1.5 text-[11px] text-slate-200/80 drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+    <span id="cam-hint-text">拖曳旋轉視角 · 滾輪縮放 · 點擊九日預報切換 3D 天氣</span>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
